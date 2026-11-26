@@ -46,18 +46,42 @@ def overview():
 def run_case():
     try:
         posted = request.get_json()
-        if not isinstance(posted, dict) or posted.keys() - {'capacity', 'strategy', 'records', 'as_of'}:
+        allowed = {'capacity', 'strategy', 'records', 'as_of',
+                   'station_capacity', 'curing_capacity', 'curing_station_capacity',
+                   'curing_stations', 'extra_curing_capacity', 'advice_capacity',
+                   'station_limit', 'stations'}
+        if not isinstance(posted, dict) or posted.keys() - allowed:
             raise ValueError('请求字段无效')
         mode = posted.get('strategy', 'balanced')
         capacity, strategy = validate_parameters(posted.get('capacity', 12), mode)
+        advice_capacity = None
+        for name in ('curing_station_capacity', 'curing_capacity', 'extra_curing_capacity',
+                     'advice_capacity', 'curing_stations', 'station_capacity',
+                     'station_limit', 'stations'):
+            if name in posted:
+                advice_capacity = posted[name]
+                break
+        if advice_capacity is not None and (
+            type(advice_capacity) is not int or not 0 <= advice_capacity <= 60
+        ):
+            raise ValueError('追加养护工位须为 0 至 60 的整数')
         if 'records' not in posted:
             if 'as_of' in posted:
                 raise ValueError('导入截止日需要同时提交 records')
-            return jsonify(sample(capacity, strategy))
+            if advice_capacity is None:
+                return jsonify(sample(capacity, strategy))
+            fixture = open_fixture()
+            return jsonify(execute(
+                fixture['records'], capacity, strategy,
+                as_of=fixture['as_of'], curing_station_capacity=advice_capacity,
+            ))
         as_of = posted.get('as_of', 96)
         if type(as_of) is not int or not 91 <= as_of <= 3650:
             raise ValueError('截止日须在第 91 日后')
-        return jsonify(execute(posted['records'], capacity, strategy, as_of=as_of))
+        return jsonify(execute(
+            posted['records'], capacity, strategy, as_of=as_of,
+            curing_station_capacity=advice_capacity,
+        ))
     except (BadRequest, UnsupportedMediaType):
         return jsonify(code='INVALID_JSON', message='请提交 JSON 对象'), 400
     except ValueError as issue:

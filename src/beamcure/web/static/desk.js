@@ -73,6 +73,40 @@ function showTables(target, records, options={}) {
     for (const group of groups.values()) target.append(rowsTable(group,Object.keys(group[0]),options));
 }
 
+function renderCuringAdvice(card, row) {
+    const advice = row.curing_advice;
+    if (!advice) return;
+    card.append(node('h3','追加养护建议','inner-heading'));
+    const summary = node('dl',undefined,'record-fields');
+    const chosen = advice.selected_option || advice.preferred_option || advice.best_option;
+    const pairs = [
+        ['建议状态', advice.status],
+        ['选用方案', advice.selected_option ? advice.selected_option.case : '—'],
+        ['候选方案', chosen ? chosen.case : '—'],
+        ['工位用量', advice.station_cost ?? '—'],
+        ['原风险', advice.original_risk],
+        ['复压线', advice.press_line],
+        ['原因', advice.reason],
+    ];
+    for (const [term, detail] of pairs) summary.append(node('dt',term),node('dd',detail));
+    card.append(summary);
+
+    const optionRows = (advice.options || []).filter(item => item.available).map(item => ({
+        情形:item.case,
+        工位:item.station_cost,
+        重算风险:item.revised_risk_display ?? '—',
+        低于复压线:item.below_press_line ? '是' : '否',
+        建议:advice.selected && advice.selected_option?.case === item.case ? '选用' : (item.selectable ? (advice.selected ? '未选用' : '工位不足暂缓') : '留作参考'),
+        原因:(item.reasons || []).join('；') || item.reason,
+    }));
+    if (optionRows.length) {
+        const details = node('details',undefined,'rejected');
+        details.append(node('summary',`联动养护方案核对 · ${optionRows.length} 项`));
+        showTables(details,optionRows);
+        card.append(details);
+    }
+}
+
 function renderMeasurements(card, row) {
     const labels = ledger.measures;
     const snapshot = node('dl',undefined,'record-fields');
@@ -80,14 +114,27 @@ function renderMeasurements(card, row) {
         snapshot.append(node('dt',labels[key][0]),node('dd',row.unmeasured.includes(key) ? `未报，拟合补值 ${valueOf(value)} ${labels[key][1]}` : `${valueOf(value)} ${labels[key][1]}`));
     }
     card.append(node('h3','单据量测','inner-heading'),snapshot);
+    renderCuringAdvice(card,row);
     const operations = node('dl',undefined,'record-fields');
     for (const [name,value] of row.operations) operations.append(node('dt',name),node('dd',value));
     card.append(node('h3','作业量计算','inner-heading'),operations);
     if (row.joint_experiments.length) {
         const joint = node('details',undefined,'rejected');
         joint.append(node('summary','联动推演'));
-        const entries = row.joint_experiments.map(move => ({情形:move['联动推演'],预测变化:move['变化'],用量:move['用量'],
-            作业条件:move['先决条件'],量测:Object.entries(move['联动量测']).map(([name,c])=>`${labels[name][0]} ${c['原值']} → ${c['替换值']}`)}));
+        const entries = row.joint_experiments.map(move => {
+            const audit = row.curing_advice?.options?.find(item => item.case === move['联动推演']);
+            let adviceState = '—';
+            if (audit) {
+                if (row.curing_advice?.selected_option?.case === move['联动推演']) adviceState = '选用';
+                else if (audit.selectable) adviceState = row.curing_advice?.selected ? '未选用' : '工位不足暂缓';
+                else adviceState = '留作参考';
+            }
+            return {
+                情形:move['联动推演'], 建议状态:adviceState, 预测变化:move['变化'], 用量:move['用量'],
+                作业条件:move['先决条件'], 核对原因:audit?.reasons?.join('；') || '—',
+                量测:Object.entries(move['联动量测']).map(([name,c])=>`${labels[name][0]} ${c['原值']} → ${c['替换值']}`),
+            };
+        });
         showTables(joint,entries);
         card.append(joint);
     }
@@ -128,6 +175,16 @@ function showDetail() {
             if (ticket) inspect(ticket);
         }});
         card.append(plan);
+    }
+    if (panel.curing_rows?.length) {
+        const curing = node('details',undefined,'rejected');
+        curing.open = true;
+        curing.append(node('summary',`${panel.curing_title || '追加养护建议'} · 选用 ${panel.curing_summary?.selected_count ?? 0} 批 · 剩余工位 ${panel.curing_summary?.remaining_stations ?? '—'}`));
+        showTables(curing,panel.curing_rows,{linkKey:'单号',choose: record => {
+            const ticket = ledger.rows.find(item => item.key === record['单号']);
+            if (ticket) inspect(ticket);
+        }});
+        card.append(curing);
     }
     showTables(card,panel.records);
     if (panel.errors.length > 0) {

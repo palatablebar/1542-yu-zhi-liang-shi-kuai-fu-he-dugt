@@ -4,6 +4,13 @@ from math import exp, isfinite
 
 from .contracts import RuleNotice, Job, Plan, Policy, RISK_CUTOFF
 from .constraints import WorkOrder, apply_retest_press
+from ..maturity_signals.curing_advice import (
+    allocate_curing,
+    allocate_curing_advice,
+    plan_additional_curing,
+    plan_curing_for_batches,
+    plan_extra_curing,
+)
 
 
 def measures(raw):

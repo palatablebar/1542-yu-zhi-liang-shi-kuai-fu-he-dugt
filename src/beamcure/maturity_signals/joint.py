@@ -111,3 +111,46 @@ def options(values, missing):
         simulate_retain_cold_cube(measurements, unobserved),
     )
     return tuple(action for action in cases if action is not None)
+
+
+# Stable business order and the readings needed to audit a scenario even when
+# the simulator withholds it because one of those readings was not measured.
+JOINT_SPECS = (
+    {'key': 'extend_curing_age', 'case': '保温延长加龄期',
+     'required': ('cure_min', 'age_hours'), 'work_units': 2, 'next_batch': False,
+     'build': simulate_reschedule_mold},
+    {'key': 'recheck_probes_add_time', 'case': '回查探头补时',
+     'required': ('cure_min', 'probe_gap'), 'work_units': 2, 'next_batch': False,
+     'build': simulate_recheck_probes},
+    {'key': 'balance_dual_probes', 'case': '维持双探头均温',
+     'required': ('chamber_c', 'probe_gap'), 'work_units': 3, 'next_batch': False,
+     'build': simulate_limit_thermal_drift},
+    {'key': 'drier_recipe_next_batch', 'case': '下一配方降水胶比',
+     'required': ('binder_kg', 'water_pct'), 'work_units': 3, 'next_batch': True,
+     'build': simulate_use_drier_recipe},
+    {'key': 'cold_cube_delay', 'case': '低温组压前保留',
+     'required': ('chamber_c', 'age_hours'), 'work_units': 2, 'next_batch': False,
+     'build': simulate_retain_cold_cube},
+)
+
+# Re-exported for callers that discover the allocator beside the linked cases.
+from .curing_advice import (  # noqa: E402
+    allocate_curing,
+    allocate_curing_advice,
+    plan_additional_curing,
+    plan_curing_for_batches,
+    plan_curing_stations,
+    plan_extra_curing,
+)
+
+plan_curing_advice = plan_curing_for_batches
+recommend_joint_actions = plan_curing_for_batches
+select_joint_actions = allocate_curing
+select_curing_options = allocate_curing
+
+__all__ = (
+    'JointAction', 'options', 'JOINT_SPECS', 'allocate_curing',
+    'allocate_curing_advice', 'plan_curing_for_batches', 'plan_curing_stations',
+    'plan_additional_curing', 'plan_extra_curing', 'plan_curing_advice',
+    'recommend_joint_actions', 'select_joint_actions', 'select_curing_options',
+)
